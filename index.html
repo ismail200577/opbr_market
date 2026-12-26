@@ -1,0 +1,484 @@
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import time
+from urllib.parse import parse_qsl
+import requests
+
+TOKEN = os.environ.get("BOT_TOKEN") or "7764861823:AAF_VB9sxF6CB_vAL6Y4eggK1HTGFkBlUbM"
+API = f"https://api.telegram.org/bot{TOKEN}/"
+
+OWNER_ID = int(os.environ.get("OWNER_ID") or "187809195")
+WEBAPP_URL = os.environ.get("WEBAPP_URL") or "https://ismail200577.github.io/opbr_market/"
+DB_PATH = "opbr_market.db"
+
+SESSION = requests.Session()
+FLOW = {}
+
+STICKERS = {
+    "welcome": "CAACAgIAAxkBAAEK",
+    "approved": "✅",
+    "pending": "⏳",
+    "market": "🏴‍☠️",
+    "wallet": "💰",
+}
+
+def db():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = db()
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY,
+            username TEXT,
+            first_name TEXT,
+            balance REAL DEFAULT 0.0,
+            joined_at INTEGER
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS admins (
+            user_id INTEGER PRIMARY KEY,
+            role TEXT DEFAULT 'admin'
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS listings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            seller_id INTEGER,
+            title TEXT,
+            game TEXT DEFAULT 'OPBR',
+            ex_count INTEGER DEFAULT 0,
+            hyper_count INTEGER DEFAULT 0,
+            support_pct TEXT DEFAULT '0%',
+            price REAL DEFAULT 0.0,
+            currency TEXT DEFAULT 'USDT',
+            photo_file_id TEXT,
+            status TEXT DEFAULT 'pending',
+            created_at INTEGER
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS topups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            method TEXT,
+            amount REAL,
+            ref_code TEXT,
+            status TEXT DEFAULT 'pending',
+            created_at INTEGER
+        )
+    """)
+    cur.execute("INSERT OR IGNORE INTO admins (user_id, role) VALUES (?, 'owner')", (OWNER_ID,))
+    conn.commit()
+    conn.close()
+
+init_db()
+
+def is_admin(uid):
+    if uid == OWNER_ID:
+        return True
+    conn = db()
+    r = conn.execute("SELECT user_id FROM admins WHERE user_id=?", (uid,)).fetchone()
+    conn.close()
+    return bool(r)
+
+def tg(method, **params):
+    try:
+        r = SESSION.post(API + method, json=params, timeout=25).json()
+        if not r.get("ok"):
+            print("TG_ERR:", method, r.get("description"))
+        return r
+    except Exception as e:
+        print("TG_EXC:", method, e)
+        return {"ok": False}
+
+def ensure_user(msg):
+    u = msg.get("from") or {}
+    uid = u.get("id")
+    if not uid:
+        return False
+    uname = u.get("username") or "بدون"
+    fname = u.get("first_name") or "مستخدم"
+    conn = db()
+    existed = conn.execute("SELECT user_id FROM users WHERE user_id=?", (uid,)).fetchone()
+    conn.execute("""
+        INSERT INTO users (user_id, username, first_name, joined_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name
+    """, (uid, uname, fname, int(time.time())))
+    conn.commit()
+    conn.close()
+    if not existed:
+        total = conn_count("users")
+        targets = {OWNER_ID} | {r["user_id"] for r in db().execute("SELECT user_id FROM admins").fetchall()}
+        for adm in targets:
+            tg("sendMessage", chat_id=adm, parse_mode="HTML",
+               text=f"🆕 <b>عضو جديد بالماركت</b>\n• الاسم: {fname}\n• اليوزر: @{uname}\n• الآيدي: <code>{uid}</code>\n• العدد الكلي: <b>{total}</b>")
+    return True
+
+def conn_count(table_name):
+    conn = db()
+    c = conn.execute(f"SELECT COUNT(*) AS c FROM {table_name}").fetchone()["c"]
+    conn.close()
+    return c
+
+def main_menu(uid):
+    rows = [
+        [{"text": "🏴‍☠️ فتح متجر باونتي (Mini App)", "web_app": {"url": WEBAPP_URL}}],
+        [
+            {"text": "💰 شحن رصيد", "callback_data": "topup_menu"},
+            {"text": "📦 إضافة عرض OPBR", "callback_data": "add_listing"},
+        ],
+        [
+            {"text": "👤 حسابي ورصيدي", "callback_data": "my_profile"},
+            {"text": "📊 الإحصائيات", "callback_data": "stats"},
+        ],
+    ]
+    if is_admin(uid):
+        rows.append([{"text": "🛠️ لوحة المطور والأدمنية", "callback_data": "dev_panel"}])
+    return {"inline_keyboard": rows}
+
+def topup_menu():
+    return {"inline_keyboard": [
+        [{"text": "⭐ شحن نجوم تليكرام (تلقائي)", "callback_data": "topup_stars"}],
+        [{"text": "💎 شحن TON / USDT", "callback_data": "topup_crypto"}],
+        [{"text": "📱 شحن آسياسيل (طلب مراجعة)", "callback_data": "topup_asiacell"}],
+        [{"text": "⬅️ رجوع", "callback_data": "back_main"}],
+    ]}
+
+def dev_menu():
+    return {"inline_keyboard": [
+        [{"text": "📥 العروض بانتظار الموافقة", "callback_data": "dev_pending"}],
+        [{"text": "💳 طلبات الشحن المعلقة", "callback_data": "dev_topups"}],
+        [{"text": "➕ إضافة رصيد لعضو", "callback_data": "dev_add_bal"}],
+        [{"text": "👮 رفع أدمن", "callback_data": "dev_add_admin"}],
+        [{"text": "⬅️ رجوع", "callback_data": "back_main"}],
+    ]}
+
+def send_listing_for_approval(listing_id):
+    conn = db()
+    row = conn.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
+    admins = [OWNER_ID] + [r["user_id"] for r in conn.execute("SELECT user_id FROM admins").fetchall()]
+    conn.close()
+    if not row:
+        return
+    caption = (
+        f"🆕 <b>طلب نشر حساب OPBR #{row['id']}</b>\n"
+        f"• البائع: <code>{row['seller_id']}</code>\n"
+        f"• العنوان: <b>{row['title']}</b>\n"
+        f"• EX: <code>{row['ex_count']}</code> | Hyper: <code>{row['hyper_count']}</code> | Support: <code>{row['support_pct']}</code>\n"
+        f"• السعر: <b>{row['price']} {row['currency']}</b>"
+    )
+    kb = {"inline_keyboard": [[
+        {"text": "✅ موافقة ونشر بالمتجر", "callback_data": f"app_lst_{listing_id}"},
+        {"text": "❌ رفض", "callback_data": f"rej_lst_{listing_id}"},
+    ]]}
+    for adm in set(admins):
+        if row["photo_file_id"]:
+            tg("sendPhoto", chat_id=adm, photo=row["photo_file_id"], caption=caption, parse_mode="HTML", reply_markup=kb)
+        else:
+            tg("sendMessage", chat_id=adm, text=caption, parse_mode="HTML", reply_markup=kb)
+
+def handle_web_app_data(msg):
+    chat_id = msg["chat"]["id"]
+    uid = msg["from"]["id"]
+    try:
+        payload = json.loads(msg["web_app_data"]["data"])
+    except Exception:
+        return
+    action = payload.get("action")
+    if action == "create_listing":
+        conn = db()
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO listings (seller_id, title, game, ex_count, hyper_count, support_pct, price, currency, status, created_at)
+            VALUES (?, ?, 'OPBR', ?, ?, ?, ?, ?, 'pending', ?)
+        """, (
+            uid,
+            str(payload.get("title") or "حساب باونتي راش")[:80],
+            int(payload.get("ex_count") or 0),
+            int(payload.get("hyper_count") or 0),
+            str(payload.get("support_pct") or "0%")[:20],
+            float(payload.get("price") or 0),
+            str(payload.get("currency") or "USD")[:10],
+            int(time.time()),
+        ))
+        lid = cur.lastrowid
+        conn.commit()
+        conn.close()
+        tg("sendMessage", chat_id=chat_id, parse_mode="HTML",
+           text=f"⏳ تم إرسال عرضك <b>#{lid}</b> للمطور والأدمنية. أول ما يوافقون ينعرض بالمتجر.")
+        send_listing_for_approval(lid)
+    elif action == "buy_listing":
+        lid = int(payload.get("listing_id") or 0)
+        conn = db()
+        lst = conn.execute("SELECT * FROM listings WHERE id=? AND status='approved'", (lid,)).fetchone()
+        usr = conn.execute("SELECT balance FROM users WHERE user_id=?", (uid,)).fetchone()
+        if not lst:
+            conn.close()
+            tg("sendMessage", chat_id=chat_id, text="هذا العرض غير متاح.")
+            return
+        bal = float(usr["balance"] if usr else 0)
+        price = float(lst["price"])
+        if bal < price:
+            conn.close()
+            tg("sendMessage", chat_id=chat_id, parse_mode="HTML",
+               text=f"❌ رصيدك غير كافٍ. المطلوب: <b>{price}</b>، رصيدك: <b>{bal}</b>.")
+            return
+        conn.execute("UPDATE users SET balance = balance - ? WHERE user_id=?", (price, uid))
+        conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (price * 0.95, lst["seller_id"]))
+        conn.execute("UPDATE listings SET status='sold' WHERE id=?", (lid,))
+        conn.commit()
+        conn.close()
+        tg("sendMessage", chat_id=chat_id, parse_mode="HTML",
+           text=f"✅ تم شراء الحساب <b>{lst['title']}</b> بنجاح! تواصل مع الإدارة لاستلام بيانات الحساب.")
+        tg("sendMessage", chat_id=OWNER_ID, parse_mode="HTML",
+           text=f"💰 <b>عملية بيع مكتملة</b>\n• العرض: #{lid} ({lst['title']})\n• المشتري: <code>{uid}</code>\n• السعر: <b>{price}</b>")
+
+def handle_callback(q):
+    cid = q["message"]["chat"]["id"]
+    uid = q["from"]["id"]
+    data = q.get("data") or ""
+    tg("answerCallbackQuery", callback_query_id=q["id"])
+
+    if data == "back_main":
+        tg("editMessageText", chat_id=cid, message_id=q["message"]["message_id"],
+           text="🏴‍☠️ <b>OPBR MARKET</b> — اختر من القائمة:", parse_mode="HTML", reply_markup=main_menu(uid))
+    elif data == "topup_menu":
+        tg("editMessageText", chat_id=cid, message_id=q["message"]["message_id"],
+           text="💳 <b>طرق شحن الرصيد</b>:", parse_mode="HTML", reply_markup=topup_menu())
+    elif data == "topup_stars":
+        FLOW[uid] = {"step": "stars_amt"}
+        tg("sendMessage", chat_id=cid, text="⭐ اكتب عدد النجوم اللي تريد تشحن بيها (مثال: 100):")
+    elif data == "topup_crypto":
+        tg("sendMessage", chat_id=cid, parse_mode="HTML",
+           text="💎 <b>الشحن التلقائي (TON / USDT)</b>\nأرسل مبلغ الشحن متبوعاً برقم التحويل أو تواصل مع لوحة الشحن داخل الميني أب.")
+    elif data == "topup_asiacell":
+        FLOW[uid] = {"step": "asia_ref"}
+        tg("sendMessage", chat_id=cid, text="📱 أرسل المبلغ ورقم/كود تحويل آسياسيل (مثال: 10000 - 987654321):")
+    elif data == "add_listing":
+        FLOW[uid] = {"step": "lst_title"}
+        tg("sendMessage", chat_id=cid, text="📦 اكتب عنوان حساب باونتي راش (مثال: حساب 13 EX لفل 100):")
+    elif data == "my_profile":
+        conn = db()
+        u = conn.execute("SELECT balance FROM users WHERE user_id=?", (uid,)).fetchone()
+        cnt = conn.execute("SELECT COUNT(*) AS c FROM listings WHERE seller_id=?", (uid,)).fetchone()["c"]
+        conn.close()
+        bal = u["balance"] if u else 0
+        tg("sendMessage", chat_id=cid, parse_mode="HTML",
+           text=f"👤 <b>حسابك</b>\n• الآيدي: <code>{uid}</code>\n• الرصيد: <b>{bal}</b>\n• عروضك: <b>{cnt}</b>")
+    elif data == "stats":
+        tg("sendMessage", chat_id=cid, parse_mode="HTML",
+           text=f"📊 <b>إحصائيات الماركت</b>\n• الأعضاء: <b>{conn_count('users')}</b>\n• العروض الكلية: <b>{conn_count('listings')}</b>\n• طلبات الشحن: <b>{conn_count('topups')}</b>")
+    elif data == "dev_panel" and is_admin(uid):
+        tg("editMessageText", chat_id=cid, message_id=q["message"]["message_id"],
+           text="🛠️ <b>لوحة المطور والأدمنية</b>:", parse_mode="HTML", reply_markup=dev_menu())
+    elif data == "dev_pending" and is_admin(uid):
+        conn = db()
+        rows = conn.execute("SELECT * FROM listings WHERE status='pending' ORDER BY id DESC LIMIT 10").fetchall()
+        conn.close()
+        if not rows:
+            tg("sendMessage", chat_id=cid, text="لا توجد عروض معلقة.")
+            return
+        for r in rows:
+            kb = {"inline_keyboard": [[
+                {"text": "✅ نشر", "callback_data": f"app_lst_{r['id']}"},
+                {"text": "❌ رفض", "callback_data": f"rej_lst_{r['id']}"},
+            ]]}
+            tg("sendMessage", chat_id=cid, parse_mode="HTML",
+               text=f"#{r['id']} | <b>{r['title']}</b> | EX: {r['ex_count']} | السعر: {r['price']} {r['currency']}",
+               reply_markup=kb)
+    elif data.startswith("app_lst_") and is_admin(uid):
+        lid = int(data.split("_")[-1])
+        conn = db()
+        lst = conn.execute("SELECT * FROM listings WHERE id=?", (lid,)).fetchone()
+        conn.execute("UPDATE listings SET status='approved' WHERE id=?", (lid,))
+        conn.commit()
+        conn.close()
+        tg("sendMessage", chat_id=cid, text=f"✅ تم نشر العرض #{lid} في الميني أب.")
+        if lst:
+            tg("sendMessage", chat_id=lst["seller_id"], text=f"🎉 تمت الموافقة على عرضك #{lid} ونُشر بالمتجر!")
+    elif data.startswith("rej_lst_") and is_admin(uid):
+        lid = int(data.split("_")[-1])
+        conn = db()
+        lst = conn.execute("SELECT * FROM listings WHERE id=?", (lid,)).fetchone()
+        conn.execute("UPDATE listings SET status='rejected' WHERE id=?", (lid,))
+        conn.commit()
+        conn.close()
+        tg("sendMessage", chat_id=cid, text=f"❌ تم رفض العرض #{lid}.")
+        if lst:
+            tg("sendMessage", chat_id=lst["seller_id"], text=f"⚠️ تم رفض عرضك #{lid} من الإدارة.")
+    elif data == "dev_topups" and is_admin(uid):
+        conn = db()
+        rows = conn.execute("SELECT * FROM topups WHERE status='pending' ORDER BY id DESC LIMIT 10").fetchall()
+        conn.close()
+        if not rows:
+            tg("sendMessage", chat_id=cid, text="لا توجد طلبات شحن معلقة.")
+            return
+        for r in rows:
+            kb = {"inline_keyboard": [[
+                {"text": "✅ تأكيد الشحن", "callback_data": f"ok_top_{r['id']}"},
+                {"text": "❌ رفض", "callback_data": f"no_top_{r['id']}"},
+            ]]}
+            tg("sendMessage", chat_id=cid, parse_mode="HTML",
+               text=f"شحن #{r['id']} | عضو <code>{r['user_id']}</code> | {r['method']} | <b>{r['amount']}</b> | {r['ref_code']}",
+               reply_markup=kb)
+    elif data.startswith("ok_top_") and is_admin(uid):
+        tid = int(data.split("_")[-1])
+        conn = db()
+        t = conn.execute("SELECT * FROM topups WHERE id=? AND status='pending'", (tid,)).fetchone()
+        if t:
+            conn.execute("UPDATE topups SET status='approved' WHERE id=?", (tid,))
+            conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (t["amount"], t["user_id"]))
+            conn.commit()
+            tg("sendMessage", chat_id=t["user_id"], text=f"✅ تم شحن رصيدك بقيمة <b>{t['amount']}</b>!", parse_mode="HTML")
+        conn.close()
+        tg("sendMessage", chat_id=cid, text=f"تم تأكيد طلب الشحن #{tid}.")
+    elif data.startswith("no_top_") and is_admin(uid):
+        tid = int(data.split("_")[-1])
+        conn = db()
+        conn.execute("UPDATE topups SET status='rejected' WHERE id=?", (tid,))
+        conn.commit()
+        conn.close()
+        tg("sendMessage", chat_id=cid, text=f"تم رفض طلب الشحن #{tid}.")
+    elif data == "dev_add_bal" and uid == OWNER_ID:
+        FLOW[uid] = {"step": "add_bal"}
+        tg("sendMessage", chat_id=cid, text="أرسل: الآيدي المبلغ (مثال: 187809195 25)")
+    elif data == "dev_add_admin" and uid == OWNER_ID:
+        FLOW[uid] = {"step": "add_adm"}
+        tg("sendMessage", chat_id=cid, text="أرسل آيدي الأدمن الجديد:")
+
+def handle_message(msg):
+    cid = msg["chat"]["id"]
+    uid = msg["from"]["id"]
+    ensure_user(msg)
+
+    if msg.get("web_app_data"):
+        handle_web_app_data(msg)
+        return
+
+    text = (msg.get("text") or "").strip()
+    st = FLOW.get(uid)
+
+    if st and text:
+        step = st["step"]
+        if step == "stars_amt" and text.isdigit():
+            amt = int(text)
+            FLOW.pop(uid, None)
+            tg("sendInvoice", chat_id=cid, title="شحن رصيد OPBR Market",
+               description=f"شحن {amt} نقطة/رصيد داخل متجر باونتي راش",
+               payload=f"stars_{uid}_{amt}", currency="XTR",
+               prices=[{"label": "رصيد الماركت", "amount": amt}])
+            return
+        if step == "asia_ref":
+            FLOW.pop(uid, None)
+            conn = db()
+            cur = conn.cursor()
+            cur.execute("INSERT INTO topups (user_id, method, amount, ref_code, status, created_at) VALUES (?, 'asiacell', 0, ?, 'pending', ?)",
+                        (uid, text[:120], int(time.time())))
+            tid = cur.lastrowid
+            conn.commit()
+            conn.close()
+            tg("sendMessage", chat_id=cid, text=f"⏳ تم تسجيل طلب الشحن #{tid}. سيتم إضافته بعد التحقق.")
+            tg("sendMessage", chat_id=OWNER_ID, parse_mode="HTML",
+               text=f"💳 <b>طلب شحن آسياسيل #{tid}</b>\nعضو: <code>{uid}</code>\nالتفاصيل: <code>{text[:120]}</code>")
+            return
+        if step == "lst_title":
+            FLOW[uid] = {"step": "lst_meta", "title": text[:80]}
+            tg("sendMessage", chat_id=cid, text="اكتب: عدد_EX عدد_الهايبر نسبة_الدعم السعر (مثال: 13 40 162% 35)")
+            return
+        if step == "lst_meta":
+            parts = text.split()
+            if len(parts) < 4:
+                tg("sendMessage", chat_id=cid, text="الصيغة غلط. مثال: 13 40 162% 35")
+                return
+            FLOW[uid] = {
+                "step": "lst_photo",
+                "title": st["title"],
+                "ex": int(parts[0]),
+                "hyper": int(parts[1]),
+                "sup": parts[2],
+                "price": float(parts[3]),
+            }
+            tg("sendMessage", chat_id=cid, text="أرسل صورة الحساب الآن (أو اكتب تخطي):")
+            return
+        if step == "add_bal" and uid == OWNER_ID:
+            FLOW.pop(uid, None)
+            p = text.split()
+            if len(p) == 2:
+                conn = db()
+                conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (float(p[1]), int(p[0])))
+                conn.commit()
+                conn.close()
+                tg("sendMessage", chat_id=cid, text="✅ تم إضافة الرصيد.")
+            return
+        if step == "add_adm" and uid == OWNER_ID and text.isdigit():
+            FLOW.pop(uid, None)
+            conn = db()
+            conn.execute("INSERT OR REPLACE INTO admins (user_id, role) VALUES (?, 'admin')", (int(text),))
+            conn.commit()
+            conn.close()
+            tg("sendMessage", chat_id=cid, text="✅ تم رفع الأدمن.")
+            return
+
+    if st and st.get("step") == "lst_photo":
+        photo_id = msg["photo"][-1]["file_id"] if msg.get("photo") else ""
+        if photo_id or text == "تخطي":
+            FLOW.pop(uid, None)
+            conn = db()
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO listings (seller_id, title, game, ex_count, hyper_count, support_pct, price, currency, photo_file_id, status, created_at)
+                VALUES (?, ?, 'OPBR', ?, ?, ?, ?, 'USD', ?, 'pending', ?)
+            """, (uid, st["title"], st["ex"], st["hyper"], st["sup"], st["price"], photo_id, int(time.time())))
+            lid = cur.lastrowid
+            conn.commit()
+            conn.close()
+            tg("sendMessage", chat_id=cid, text=f"⏳ تم إرسال عرضك #{lid} للمراجعة.")
+            send_listing_for_approval(lid)
+            return
+
+    if text in ("/start", "الماركت"):
+        tg("sendMessage", chat_id=cid, parse_mode="HTML",
+           text="🏴‍☠️ <b>أهلاً بك في OPBR MARKET</b>\nماركت حسابات One Piece Bounty Rush مع شحن تلقائي وميني أب.",
+           reply_markup=main_menu(uid))
+
+def main():
+    tg("deleteWebhook", drop_pending_updates=False)
+    offset = 0
+    while True:
+        r = tg("getUpdates", offset=offset, timeout=20)
+        if not r.get("ok"):
+            time.sleep(2)
+            continue
+        for u in r["result"]:
+            offset = u["update_id"] + 1
+            if "pre_checkout_query" in u:
+                tg("answerPreCheckoutQuery", pre_checkout_query_id=u["pre_checkout_query"]["id"], ok=True)
+            elif "callback_query" in u:
+                handle_callback(u["callback_query"])
+            elif "message" in u:
+                msg = u["message"]
+                if msg.get("successful_payment"):
+                    sp = msg["successful_payment"]
+                    payload = sp.get("invoice_payload", "")
+                    parts = payload.split("_")
+                    if len(parts) == 3 and parts[0] == "stars":
+                        uid, amt = int(parts[1]), float(parts[2])
+                        conn = db()
+                        conn.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (amt, uid))
+                        conn.commit()
+                        conn.close()
+                        tg("sendMessage", chat_id=uid, text=f"⭐ تم شحن رصيدك بـ <b>{amt}</b> نجوم تلقائياً!", parse_mode="HTML")
+                else:
+                    handle_message(msg)
+
+if __name__ == "__main__":
+    main()
