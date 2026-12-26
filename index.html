@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OPBR MARKET — متجر باونتي راش</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #07090e;
+      --bg-grad: radial-gradient(circle at 50% -10%, #3a1118 0%, #141722 45%, #07090e 100%);
+      --card: #121622;
+      --card-2: #191f30;
+      --gold: #f7c331;
+      --gold-dim: rgba(247, 195, 49, 0.16);
+      --red: #ef233c;
+      --red-dim: rgba(239, 35, 60, 0.18);
+      --text: #f5f7fb;
+      --muted: #9aa4b8;
+      --line: rgba(255, 255, 255, 0.09);
+      --ok: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-grad);
+      color: var(--text);
+      padding-bottom: 84px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      background: rgba(7, 9, 14, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--gold-dim);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      font-size: 16px;
+      color: var(--gold);
+      letter-spacing: 0.4px;
+    }
+
+    .user-chip {
+      background: var(--red-dim);
+      border: 1px solid rgba(239, 35, 60, 0.5);
+      color: #ffd6dc;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      max-width: 150px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .page {
+      display: none;
+      padding: 14px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .page.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(239, 35, 60, 0.22), rgba(247, 195, 49, 0.12));
+      border: 1px solid rgba(247, 195, 49, 0.35);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .hero h1 {
+      margin: 0 0 6px;
+      font-size: 19px;
+      color: var(--gold);
+    }
+
+    .hero p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-weight: 800;
+      font-size: 15px;
+    }
+
+    .badge {
+      background: var(--gold-dim);
+      color: var(--gold);
+      border: 1px solid rgba(247, 195, 49, 0.35);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .listing {
+      background: var(--card-2);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 13px;
+      margin-bottom: 10px;
+    }
+
+    .listing-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .price {
+      color: var(--gold);
+      font-weight: 900;
+      font-size: 15px;
+    }
+
+    .specs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+      text-align: center;
+    }
+
+    .spec {
+      background: rgba(7, 9, 14, 0.55);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 7px 4px;
+      font-size: 12px;
+    }
+
+    .spec b {
+      display: block;
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .spec span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 10px 0 4px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      background: #0b0e16;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 11px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--gold);
+    }
+
+    textarea {
+      min-height: 76px;
+      resize: vertical;
+    }
+
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #ffd147, #d89608);
+      color: #0b0d12;
+    }
+
+    .btn-red {
+      background: linear-gradient(135deg, #ff3b52, #b81227);
+      color: #fff;
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid var(--line);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      text-align: center;
+    }
+
+    .stat-val {
+      font-size: 22px;
+      font-weight: 900;
+      color: var(--gold);
+      margin-bottom: 4px;
+    }
+
+    .stat-lbl {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .notice {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      font-size: 12px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #bbf7d0;
+      display: none;
+    }
+
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: rgba(10, 13, 21, 0.96);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid var(--gold-dim);
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      border-top: 2px solid transparent;
+      color: var(--muted);
+      padding: 10px 4px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .nav-btn.active {
+      color: var(--gold);
+      border-top-color: var(--gold);
+      background: rgba(247, 195, 49, 0.06);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🏴‍☠️ OPBR MARKET</div>
+    <div class="user-chip" id="userBadge">زائر</div>
+  </header>
+
+  <!-- 1. المتجر -->
+  <main id="page-market" class="page active">
+    <section class="hero">
+      <h1>سوق حسابات باونتي راش</h1>
+      <p>تصفح العروض المعتمدة واشترِ مباشرة من رصيدك. نشر العروض متاح حصراً داخل خانة حساباتي.</p>
+    </section>
+
+    <div class="card">
+      <div class="card-title">
+        <span>العروض المتاحة</span>
+        <span class="badge" id="marketCount">0 عروض</span>
+      </div>
+      <div id="listingsContainer"></div>
+    </div>
+  </main>
+
+  <!-- 2. حساباتي + نشر عرض داخل الميني أب فقط -->
+  <section id="page-account" class="page">
+    <div class="card">
+      <div class="card-title">
+        <span>نشر عرض حساب OPBR</span>
+        <span class="badge">داخل الميني أب</span>
+      </div>
+
+      <label for="title">عنوان الحساب</label>
+      <input id="title" type="text" placeholder="مثال: 13 EX لفل 100 + حساب أساسي" />
+
+      <div class="grid-2">
+        <div>
+          <label for="exCount">عدد EX</label>
+          <input id="exCount" type="number" min="0" placeholder="13" />
+        </div>
+        <div>
+          <label for="hyperCount">الهايبر بوست</label>
+          <input id="hyperCount" type="number" min="0" placeholder="38" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label for="supportPct">نسبة الدعم</label>
+          <input id="supportPct" type="text" placeholder="163%" />
+        </div>
+        <div>
+          <label for="price">السعر</label>
+          <input id="price" type="number" min="1" step="0.5" placeholder="45" />
+        </div>
+      </div>
+
+      <label for="currency">العملة</label>
+      <select id="currency">
+        <option value="USD">USD ($)</option>
+        <option value="USDT">USDT</option>
+        <option value="STARS">STARS (⭐)</option>
+      </select>
+
+      <label for="notes">ملاحظات إضافية (اختياري)</label>
+      <textarea id="notes" placeholder="مثال: ربط نظيف، جواهر، ميداليات..."></textarea>
+
+      <button class="btn btn-gold" onclick="publishListing()">🚀 إرسال العرض للموافقة</button>
+      <div id="publishNotice" class="notice"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>عروضي المرسلة في هذه الجلسة</span></div>
+      <div id="myListingsContainer">
+        <p style="color:var(--muted);font-size:13px;margin:0;">لا توجد عروض مرسلة بعد.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. الإحصائيات -->
+  <section id="page-stats" class="page">
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-val" id="statListings">2</div>
+        <div class="stat-lbl">العروض المعروضة</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">5%</div>
+        <div class="stat-lbl">عمولة الماركت</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">24/7</div>
+        <div class="stat-lbl">مراجعة الأدمنية</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">OPBR</div>
+        <div class="stat-lbl">التخصص</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. الشحن التلقائي -->
+  <section id="page-topup" class="page">
+    <div class="card">
+      <div class="card-title">
+        <span>شحن الرصيد</span>
+        <span class="badge">تلقائي / مراجعة</span>
+      </div>
+
+      <label for="method">طريقة الشحن</label>
+      <select id="method">
+        <option value="stars">⭐ نجوم تليكرام (تلقائي)</option>
+        <option value="ton">💎 TON / USDT</option>
+        <option value="asiacell">📱 آسياسيل (مراجعة)</option>
+      </select>
+
+      <label for="amount">المبلغ أو عدد النجوم</label>
+      <input id="amount" type="number" min="1" placeholder="مثال: 100" />
+
+      <label for="refCode">رقم التحويل أو ملاحظة (لآسياسيل)</label>
+      <input id="refCode" type="text" placeholder="اختياري" />
+
+      <button class="btn btn-red" onclick="submitTopup()">💳 إرسال طلب الشحن</button>
+      <div id="topupNotice" class="notice"></div>
+    </div>
+  </section>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" onclick="switchPage('market', this)">
+      <span>🛒</span>
+      <span>المتجر</span>
+    </button>
+    <button class="nav-btn" onclick="switchPage('account', this)">
+      <span>👤</span>
+      <span>حساباتي</span>
+    </button>
+    <button class="nav-btn" onclick="switchPage('stats', this)">
+      <span>📊</span>
+      <span>الإحصائيات</span>
+    </button>
+    <button class="nav-btn" onclick="switchPage('topup', this)">
+      <span>💰</span>
+      <span>الشحن</span>
+    </button>
+  </nav>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor("#07090e");
+      if (tg.setBackgroundColor) tg.setBackgroundColor("#07090e");
+    }
+
+    const user = tg && tg.initDataUnsafe ? tg.initDataUnsafe.user : null;
+    if (user) {
+      document.getElementById("userBadge").textContent = user.first_name || ("ID:" + user.id);
+    }
+
+    const listings = [
+      { id: 101, title: "حساب 13 EX لفل 100", ex: 13, hyper: 38, support: "163%", price: 45, currency: "USD" },
+      { id: 102, title: "لوفي G5 + شانكس ماكس", ex: 7, hyper: 24, support: "159%", price: 22, currency: "USD" }
+    ];
+
+    const mySentListings = [];
+
+    function renderListings() {
+      const box = document.getElementById("listingsContainer");
+      document.getElementById("marketCount").textContent = listings.length + " عروض";
+      document.getElementById("statListings").textContent = listings.length;
+
+      box.innerHTML = listings.map(item => `
+        <div class="listing">
+          <div class="listing-top">
+            <strong>#${item.id} — ${escapeHtml(item.title)}</strong>
+            <span class="price">${item.price} ${item.currency}</span>
+          </div>
+          <div class="specs">
+            <div class="spec"><b>${item.ex}</b><span>EX</span></div>
+            <div class="spec"><b>${item.hyper}</b><span>Hyper</span></div>
+            <div class="spec"><b>${escapeHtml(item.support)}</b><span>Support</span></div>
+          </div>
+          <button class="btn btn-red" onclick="buyListing(${item.id})">شراء من الرصيد</button>
+        </div>
+      `).join("");
+    }
+
+    function renderMySent() {
+      const box = document.getElementById("myListingsContainer");
+      if (!mySentListings.length) {
+        box.innerHTML = '<p style="color:var(--muted);font-size:13px;margin:0;">لا توجد عروض مرسلة بعد.</p>';
+        return;
+      }
+      box.innerHTML = mySentListings.map(item => `
+        <div class="listing">
+          <div class="listing-top">
+            <strong>${escapeHtml(item.title)}</strong>
+            <span class="badge">بانتظار الموافقة</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">EX: ${item.ex_count} | Hyper: ${item.hyper_count} | السعر: ${item.price} ${item.currency}</div>
+        </div>
+      `).join("");
+    }
+
+    function switchPage(name, btn) {
+      document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("page-" + name).classList.add("active");
+      if (btn) btn.classList.add("active");
+    }
+
+    function publishListing() {
+      const title = document.getElementById("title").value.trim();
+      const price = Number(document.getElementById("price").value || 0);
+      if (!title || price <= 0) {
+        showNotice("publishNotice", "اكتب عنوان الحساب وسعراً صحيحاً أولاً.");
+        return;
+      }
+
+      const payload = {
+        action: "create_listing",
+        title,
+        ex_count: Number(document.getElementById("exCount").value || 0),
+        hyper_count: Number(document.getElementById("hyperCount").value || 0),
+        support_pct: (document.getElementById("supportPct").value || "0%").trim(),
+        price,
+        currency: document.getElementById("currency").value,
+        notes: document.getElementById("notes").value.trim()
+      };
+
+      mySentListings.unshift(payload);
+      renderMySent();
+      sendToBot(payload, "publishNotice", "تم إرسال العرض إلى البوت للموافقة.");
+    }
+
+    function buyListing(listingId) {
+      sendToBot({ action: "buy_listing", listing_id: listingId }, "publishNotice", "تم إرسال طلب الشراء.");
+    }
+
+    function submitTopup() {
+      const amount = Number(document.getElementById("amount").value || 0);
+      if (amount <= 0) {
+        showNotice("topupNotice", "أدخل مبلغاً صحيحاً للشحن.");
+        return;
+      }
+      const payload = {
+        action: "topup_request",
+        method: document.getElementById("method").value,
+        amount,
+        ref_code: document.getElementById("refCode").value.trim()
+      };
+      sendToBot(payload, "topupNotice", "تم إرسال طلب الشحن إلى البوت.");
+    }
+
+    function sendToBot(payload, noticeId, fallbackText) {
+      if (tg && typeof tg.sendData === "function") {
+        tg.sendData(JSON.stringify(payload));
+        setTimeout(() => tg.close(), 180);
+      } else {
+        showNotice(noticeId, fallbackText + " (افتح الصفحة من داخل تيليغرام للإرسال الفعلي)");
+      }
+    }
+
+    function showNotice(id, text) {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.style.display = "block";
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    renderListings();
+    renderMySent();
+  </script>
+</body>
+</html>
